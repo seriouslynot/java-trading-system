@@ -1,3 +1,4 @@
+# Send source to the container build and regenerate build output inside Docker.
 .git
 **/.gradle
 **/build

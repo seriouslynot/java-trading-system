@@ -1,4 +1,5 @@
 #!/bin/sh
+# Example: ./gradlew :app:bootJar
 
 #
 # Copyright © 2015 the original authors.

@@ -1,3 +1,4 @@
+# Build the dashboard and package it with the Spring Boot application.
 FROM node:24-bookworm-slim AS frontend
 WORKDIR /ui
 COPY frontend/package*.json ./

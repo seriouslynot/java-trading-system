@@ -1,3 +1,4 @@
+# Keep generated build output, local journals, and IDE metadata out of the repository.
 .gradle/
 build/
 node_modules/

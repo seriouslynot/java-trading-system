@@ -20,6 +20,7 @@
 @rem ##########################################################################
 @rem
 @rem  gradlew startup script for Windows
+@rem  Example: gradlew.bat :app:bootJar
 @rem
 @rem ##########################################################################
 
