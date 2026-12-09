@@ -11,9 +11,12 @@ final class PriceLevel {
         total += order.remaining;
     }
     void remove(Order order) {
-        queue.remove(order.id);
-        total -= order.remaining;
+        if (queue.remove(order.id, order)) total -= order.remaining;
     }
     void onReduced(long n) { total -= n; }
-    Order first() { return queue.firstEntry().getValue(); }
+    Order first() {
+        var first = queue.firstEntry();
+        if (first == null) throw new IllegalStateException("价位队列为空，无法取得首笔订单");
+        return first.getValue();
+    }
 }

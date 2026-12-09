@@ -16,6 +16,7 @@ final class OrderBook {
         levels(order.command.side()).computeIfAbsent(order.price, price -> new PriceLevel()).add(order);
     }
     void remove(Order o) {
+        if (orders.get(o.id) != o) throw new IllegalStateException("订单 " + o.id + " 不在订单簿索引中");
         var map = levels(o.command.side());
         var level = map.get(o.price);
         level.remove(o);
