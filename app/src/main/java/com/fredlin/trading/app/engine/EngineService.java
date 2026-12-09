@@ -150,30 +150,67 @@ public final class EngineService implements AutoCloseable {
             return report(ex.outcome(), null, ex.getMessage(), false, start);
         }
     }
+    private record PendingCancel(long start, CompletableFuture<CancelResult> result) {}
+
     public SubmitResult<CancelResult> cancel(long id, String client) {
+        return finishCancel(submitCancel(id, client));
+    }
+
+    private PendingCancel submitCancel(long id, String client) {
         long start = System.nanoTime();
         try {
-            var r = await(enqueue(() -> core.cancel(id, client), result -> updateOrder(core, id), true, false));
-            return report(r.cancelled() ? Outcome.SUCCESS : Outcome.BUSINESS_REJECTED, r, cancelReason(r.status()), false, start);
-        } catch (Unavailable ex) { return report(ex.outcome(), null, ex.getMessage(), false, start); }
+            return new PendingCancel(start, enqueue(() -> core.cancel(id, client),
+                    result -> updateOrder(core, id), true, false));
+        } catch (Unavailable ex) {
+            return new PendingCancel(start, CompletableFuture.failedFuture(ex));
+        }
     }
+
+    private SubmitResult<CancelResult> finishCancel(PendingCancel pending) {
+        try {
+            var result = await(pending.result());
+            return report(result.cancelled() ? Outcome.SUCCESS : Outcome.BUSINESS_REJECTED,
+                    result, cancelReason(result.status()), false, pending.start());
+        } catch (Unavailable ex) {
+            return report(ex.outcome(), null, ex.getMessage(), false, pending.start());
+        }
+    }
+
     public int clearAccounts(Set<String> clients) {
-        // Take a stable list on the writer, then use ordinary cancellation batches so one job
-        // cannot create an unbounded durable group.
-        var ids = await(enqueue(() -> {
+        var orders = await(enqueue(() -> {
             var open = new ArrayList<>(core.openOrders(Side.BUY));
             open.addAll(core.openOrders(Side.SELL));
             return open.stream().filter(o -> clients.contains(o.clientId())).toList();
         }, ignored -> {}, false, false));
         int count = 0;
-        for (var order : ids) {
-            var r = cancel(order.orderId(), order.clientId());
-            if (r.outcome() == Outcome.QUEUE_FULL || r.outcome() == Outcome.TIMEOUT)
-                throw new Unavailable(r.outcome(), r.reason());
-            if (r.value() != null && r.value().cancelled()) count++;
+        for (int offset = 0; offset < orders.size();) {
+            List<PendingCancel> batch;
+            synchronized (queueLock) {
+                int size = Math.min(orders.size() - offset,
+                        Math.min(props.groupCommitMaxBatch(), protection.queueCapacity()));
+                batch = new ArrayList<>(size);
+                // Keep the worker from draining a partially submitted block.
+                for (int end = offset + size; offset < end; offset++) {
+                    var order = orders.get(offset);
+                    batch.add(submitCancel(order.orderId(), order.clientId()));
+                }
+            }
+            Unavailable failure = null;
+            for (var pending : batch) {
+                var result = finishCancel(pending);
+                if (result.outcome() == Outcome.SUCCESS) count++;
+                if (failure == null && (result.outcome() == Outcome.QUEUE_FULL || result.outcome() == Outcome.TIMEOUT)) {
+                    failure = new Unavailable(result.outcome(), result.reason());
+                    // A timed-out cancellation may still execute. Drain all accepted work before returning.
+                    CompletableFuture.allOf(batch.stream().map(PendingCancel::result)
+                            .toArray(CompletableFuture<?>[]::new)).handle((ignored, error) -> null).join();
+                }
+            }
+            if (failure != null) throw failure;
         }
         return count;
     }
+
     private static String cancelReason(CancelStatus status) {
         return switch (status) {
             case CANCELLED -> null;
