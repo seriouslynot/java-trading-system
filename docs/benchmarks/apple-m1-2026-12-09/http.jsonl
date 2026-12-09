@@ -1,0 +1,4 @@
+{"warmup":{"rate":600,"seconds":5,"total":3000,"outcomes":{"200 SUCCESS":3000},"droppedByClient":0,"acknowledgedWithinWindow":2997,"successfulPerSecond":599.4,"successfulRttMs":{"50":6.556,"95":8.614,"99":14.732,"99.9":48.489},"successfulScheduledToAckMs":{"50":6.956,"95":9.426,"99":15.565,"99.9":48.922}}}
+{"rate":800,"seconds":10,"total":8000,"outcomes":{"200 SUCCESS":8000},"droppedByClient":0,"acknowledgedWithinWindow":7994,"successfulPerSecond":799.4,"successfulRttMs":{"50":6.142,"95":8.455,"99":12.521,"99.9":64.805},"successfulScheduledToAckMs":{"50":6.855,"95":9.333,"99":14.072,"99.9":65.12}}
+{"rate":2000,"seconds":10,"total":20000,"outcomes":{"200 SUCCESS":10498,"429 RATE_LIMITED":9502},"droppedByClient":0,"acknowledgedWithinWindow":10491,"successfulPerSecond":1049.1,"successfulRttMs":{"50":6.574,"95":8.811,"99":11.876,"99.9":22.928},"successfulScheduledToAckMs":{"50":7.502,"95":9.84,"99":12.697,"99.9":23.521}}
+{"reconciliationAnomalies":0}

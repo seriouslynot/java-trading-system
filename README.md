@@ -63,6 +63,8 @@ python3 scripts/crash-recovery.py
 The benchmarks write reports under each module's `build/bench/` directory.
 `regimeBench` measures the standalone matching engine. `journalBench` measures the core with matching, accounting, and journal persistence. `pipelineBench` measures the in-process admission path under 512 concurrent workers. These numbers exclude HTTP. [Current reports](docs/benchmarks/current) · [Baseline reports](docs/benchmarks/baseline) The default journal policy is `GROUP`, with up to 256 commands per batch. Use `--trading.journal-fsync=EVERY_RECORD` to force each record or `OS_DEFAULT` to rely on operating-system buffering. The default queue capacity is 2,000, and the default request timeout is 2,000 ms. [Verification report](docs/verification.md)
 
+The [December 2026 Apple M1 run](docs/benchmarks/apple-m1-2026-12-09) includes all three benchmarks, localhost HTTP load, and process recovery.
+
 ## Container
 
 ```sh

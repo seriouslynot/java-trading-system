@@ -4,7 +4,7 @@ The matching core's throughput is set by how the write-ahead journal reaches dis
 
 ## The numbers
 
-Current Apple M5 / JDK 21 measurements from [journal.md](journal.md).
+November 2026 Apple M1 / JDK 21 measurements from [journal.md](current/journal.md).
 
 | Policy | Batch | Commands/s | Mean µs/cmd | Batch P99 µs |
 |---|---:|---:|---:|---:|
