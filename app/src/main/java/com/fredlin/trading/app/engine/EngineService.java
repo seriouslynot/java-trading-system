@@ -45,6 +45,7 @@ public final class EngineService implements AutoCloseable {
     private final Deque<Job<?>> cancels = new ArrayDeque<>();
     private final Deque<Job<?>> ordinary = new ArrayDeque<>();
     private final Deque<Trade> recent = new ArrayDeque<>();
+    private final List<OrderView> pendingMakerViews = new ArrayList<>();
     private final Map<Long, OrderView> orders = new ConcurrentHashMap<>();
     private final LinkedHashSet<Long> terminal = new LinkedHashSet<>();
     private final LinkedHashMap<Long, PlaceResult> originals = new LinkedHashMap<>();
@@ -65,7 +66,7 @@ public final class EngineService implements AutoCloseable {
         bucket = new TokenBucket(props.rateLimitBurst(), props.rateLimitPerSecond());
         journal = new FileJournal(props.journalPath(), props.journalFsync());
         try {
-            var recovery = TradingCore.recover(props.symbol(), journal, injector, this::onReplay);
+            var recovery = TradingCore.recover(props.symbol(), journal, injector, this::onReplay, pendingMakerViews::add);
             core = recovery.core();
             if (recovery.records().isEmpty() && props.seedDemoAccounts()) {
                 for (var client : demoAccounts()) core.deposit(client, ReconExperiment.CASH_PER_ACCOUNT,
@@ -83,10 +84,11 @@ public final class EngineService implements AutoCloseable {
         sampler.scheduleAtFixedRate(this::sample, 0, 1, TimeUnit.SECONDS);
     }
     private void onReplay(TradingCore replay, JournalRecord record) {
+        takeMakerViews().forEach(this::updateOrder);
         switch (record) {
             case JournalRecord.Place place -> {
                 updateOrder(replay, place.orderId());
-                updateTrades(replay, place.trades());
+                rememberTrades(place.trades());
                 var key = key(place.command());
                 if (key != null) {
                     var view = replay.order(place.orderId()).orElseThrow();
@@ -97,7 +99,7 @@ public final class EngineService implements AutoCloseable {
             case JournalRecord.Cancel cancel -> updateOrder(replay, cancel.orderId());
             case JournalRecord.Modify modify -> {
                 updateOrder(replay, modify.orderId());
-                updateTrades(replay, modify.trades());
+                rememberTrades(modify.trades());
             }
             case JournalRecord.Deposit ignored -> {}
         }
@@ -108,6 +110,8 @@ public final class EngineService implements AutoCloseable {
         clients.addAll(OrderGenerator.clientIds("S", 20));
         return List.copyOf(clients);
     }
+    private record Placement(PlaceResult result, List<OrderView> makerViews) {}
+
     public SubmitResult<PlaceResult> place(NewOrder cmd) {
         long start = System.nanoTime();
         String key = key(cmd);
@@ -134,16 +138,21 @@ public final class EngineService implements AutoCloseable {
             }
         }
         try {
-            var future = enqueue(() -> core.place(cmd), r -> {
-                updateOrder(core, r.order().orderId());
-                updateTrades(core, r.trades());
+            var future = enqueue(() -> {
+                var result = core.place(cmd);
+                return new Placement(result, takeMakerViews());
+            }, applied -> {
+                var r = applied.result();
+                applied.makerViews().forEach(this::updateOrder);
+                updateOrder(r.order());
+                rememberTrades(r.trades());
                 if (key != null) {
                     var current = orders.getOrDefault(r.order().orderId(), r.order());
                     cacheOriginal(new PlaceResult(current, r.trades(), r.reason()));
                     ids.complete(key, r.order().orderId());
                 }
             }, false, true);
-            var r = await(future);
+            var r = await(future).result();
             return report(r.accepted() ? Outcome.SUCCESS : Outcome.BUSINESS_REJECTED, r, r.reason(), false, start);
         } catch (Unavailable ex) {
             if (ex.outcome() != Outcome.TIMEOUT) ids.release(key, ex.getMessage());
@@ -160,7 +169,9 @@ public final class EngineService implements AutoCloseable {
         long start = System.nanoTime();
         try {
             return new PendingCancel(start, enqueue(() -> core.cancel(id, client),
-                    result -> updateOrder(core, id), true, false));
+                    result -> {
+                        if (result.cancelled()) updateOrder(result.order());
+                    }, true, false));
         } catch (Unavailable ex) {
             return new PendingCancel(start, CompletableFuture.failedFuture(ex));
         }
@@ -316,12 +327,10 @@ public final class EngineService implements AutoCloseable {
             cancels.clear();
         }
     }
-    private void updateTrades(TradingCore source, List<Trade> trades) {
-        for (var t : trades) {
-            updateOrder(source, t.buyOrderId());
-            updateOrder(source, t.sellOrderId());
-        }
-        rememberTrades(trades);
+    private List<OrderView> takeMakerViews() {
+        var views = List.copyOf(pendingMakerViews);
+        pendingMakerViews.clear();
+        return views;
     }
     private void rememberTrades(List<Trade> trades) {
         for (var t : trades) {
@@ -330,8 +339,10 @@ public final class EngineService implements AutoCloseable {
         }
     }
     private void updateOrder(TradingCore source, long id) {
-        var view = source.order(id).orElse(null);
-        if (view == null) return;
+        source.order(id).ifPresent(this::updateOrder);
+    }
+    private void updateOrder(OrderView view) {
+        long id = view.orderId();
         orders.put(id, view);
         // The engine thread maintains both caches. A quiet client ID can outlive the
         // global terminal-order window, so keep its latest committed view with its key.

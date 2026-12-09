@@ -5,6 +5,7 @@ import com.fredlin.trading.journal.*;
 import com.fredlin.trading.ledger.*;
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 public final class TradingCore {
     private final Journal journal;
@@ -14,9 +15,13 @@ public final class TradingCore {
     private boolean failed;
 
     public TradingCore(String symbol, Journal journal, PostingSink sink) {
+        this(symbol, journal, sink, null);
+    }
+
+    private TradingCore(String symbol, Journal journal, PostingSink sink, Consumer<OrderView> makerUpdated) {
         this.journal = Objects.requireNonNull(journal);
         ledger = new Ledger(sink);
-        engine = new MatchingEngine(symbol, ledger);
+        engine = new MatchingEngine(symbol, ledger, makerUpdated);
     }
     public static RecoveryResult recover(String symbol, Journal journal, PostingSink sink) {
         return recover(symbol, journal, sink, (core, record) -> {});
@@ -25,7 +30,14 @@ public final class TradingCore {
     /** Calls the observer after each record has been replayed and checked. */
     public static RecoveryResult recover(String symbol, Journal journal, PostingSink sink,
                                          BiConsumer<TradingCore, JournalRecord> replayed) {
-        var core = new TradingCore(symbol, journal, sink);
+        return recover(symbol, journal, sink, replayed, null);
+    }
+
+    /** The maker observer records order states during each change, before commit-level publication. */
+    public static RecoveryResult recover(String symbol, Journal journal, PostingSink sink,
+                                         BiConsumer<TradingCore, JournalRecord> replayed,
+                                         Consumer<OrderView> makerUpdated) {
+        var core = new TradingCore(symbol, journal, sink, makerUpdated);
         var records = journal.readAll();
         for (var record : records) {
             if (record.seq() != core.seq + 1) throw new JournalCorruptedException("日志序列号不连续：" + record.seq());

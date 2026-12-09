@@ -12,6 +12,10 @@ The original project took approximately two to three months to develop. This rep
 - `app` provides the REST API, idempotency, rate limiting, and a bounded queue with optional cancel priority. One engine thread owns the order book and ledger. With group commit enabled, it forces the journal before acknowledging orders and publishing updated read snapshots.
 - `frontend` provides trading, ledger and reconciliation, and operations dashboards. It polls the read APIs once per second.
 
+## Historical stock acceptance
+
+[market-replay-lab](https://github.com/seriouslynot/market-replay-lab) provides the Nasdaq source import, replay clock and acceptance runner. This repository supplies the Boot JAR. The runner starts a new local instance and exercises the existing HTTP, matching, ledger, group commit and recovery paths with explicit synthetic orders at market-derived prices and times. See its PowerShell instructions for the single-stock acceptance. Standalone visible book replay is measured separately.
+
 ## Build and run
 
 Use JDK 21. Building the dashboard also requires Node.js and npm. On Windows, use `gradlew.bat` in place of `./gradlew`.

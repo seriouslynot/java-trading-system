@@ -45,4 +45,4 @@ Batch size and flush policy should therefore be chosen from:
 - the per-acknowledgement latency SLO;
 - the disk's measured fsync cost.
 
-The benchmarks exist to confirm headroom at the peak (no growing backlog, bounded per-book lag) and to expose the latency tail at that operating point. The [clocked load test](https://github.com/seriouslynot/market-replay-lab/blob/main/market-replay.md) and the one-second peak replay run faster than real time to find the margin, then run at real time to confirm the margin covers the day's worst burst.
+The benchmarks exist to confirm headroom at the peak (no growing backlog, bounded per-book lag) and to expose the latency tail at that operating point. The one-second market-replay-lab result covers in-memory visible book updates for a selected historical window. Its clocked stock acceptance runs selected market-derived synthetic scenarios through this application's HTTP, ledger and journal path. Establishing end-to-end capacity at the raw feed peak requires a separate load run.

@@ -10,11 +10,9 @@ Build a reusable matching core and validate it in four stages. Each stage produc
 
 **Acceptance:** reproducible fills and balances, zero missing acknowledged orders or duplicate retries under process failure, and a measured latency and rejection baseline. The [HTTP recovery script](../scripts/crash-recovery.py) covers process termination through the HTTP interface. [Behavioral verification](verification.md)
 
-### First sprint: cancellation admission
+### Cancellation admission — planned
 
-Configure the reservation in the operations console or through `POST /api/ops/protection`. For example, `{"queueLimitEnabled":true,"queueCapacity":20,"cancelQueueReserve":4}` limits ordinary requests to 16 queued slots and leaves four available to cancels even when ordinary requests alone saturate their budget. Cancels may also use other free slots, up to the total of 20. A reservation of zero gives both request types access to the full shared capacity. The setting is in memory and defaults to zero after restart.
-
-Run the deterministic A/B test with `./gradlew :app:test --tests '*CancelAdmissionTest'`. It pauses the writer in a journal flush, fills the ordinary queue, tries to cancel an order that already filled two of its five shares, and verifies the result after draining and reopening the journal. A separate HTTP load run should report cancellation admission, new-order rejection, and latency under a specified arrival rate.
+The service has bounded queue admission and cancellation dequeue priority. Dedicated cancellation slots, the `cancelQueueReserve` setting and `CancelAdmissionTest` are proposals. The current endpoint does not expose that setting.
 
 ## Step 2 — Equity and digital-asset validation
 
@@ -22,7 +20,7 @@ Run the deterministic A/B test with `./gradlew :app:test --tests '*CancelAdmissi
 - **Digital assets:** reconstruct the Hyperliquid BTC perpetual L2 book and compare the published five-level snapshots. Use exact integer units for prices and fractional sizes. Implement a separate spot ledger policy before taking on margin, funding and liquidation.
 - **Shadow matching:** use a sequenced public order feed to replay only cases with observable inputs and trustworthy book state. Compare execution price, size, maker order and remaining quantity. Report eligible coverage and the first divergence.
 
-**Acceptance:** repeatable stock and digital-asset reports with zero unexplained mismatches in the defined coverage, and passing explicit matching and accounting cases. Historical checks validate the observable feed. Shadow matching adds an order-level comparison. [Market replay and results](market-replay.md)
+**Acceptance:** repeatable stock and digital-asset reports with zero unexplained mismatches in the defined coverage, and passing explicit matching and accounting cases. Historical checks validate the observable feed. Shadow matching adds an order-level comparison. [market-replay-lab historical acceptance](https://github.com/seriouslynot/market-replay-lab)
 
 ### Single-host replay test platform
 

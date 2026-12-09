@@ -1,17 +1,25 @@
 package com.fredlin.trading.engine;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 /** Single writer. Price priority comes from the book; time priority comes from each level. */
 public final class MatchingEngine {
     private final String symbol;
     private final OrderAdmission admission;
+    private final Consumer<OrderView> makerUpdated;
     private final OrderBook book = new OrderBook();
     private final LinkedHashMap<Long, OrderView> finished = new LinkedHashMap<>();
     private long orderId, sequence, tradeId;
 
     public MatchingEngine(String symbol) { this(symbol, OrderAdmission.ALLOW_ALL); }
     public MatchingEngine(String symbol, OrderAdmission admission) {
+        this(symbol, admission, null);
+    }
+
+    /** Receives each resting order's new state before bounded terminal retention can evict it. */
+    public MatchingEngine(String symbol, OrderAdmission admission, Consumer<OrderView> makerUpdated) {
+        this.makerUpdated = makerUpdated;
         this.symbol = Objects.requireNonNull(symbol);
         this.admission = Objects.requireNonNull(admission);
     }
@@ -100,6 +108,7 @@ public final class MatchingEngine {
                     buy.id, buy.command.clientId(), sell.id, sell.command.clientId(), side));
             boolean done = book.fill(maker, n);
             taker.fill(n);
+            if (makerUpdated != null) makerUpdated.accept(maker.view());
             if (done) remember(maker);
         }
         if (taker.remaining > 0 && (reason != null || taker.command.timeInForce() == TimeInForce.IOC)) {
