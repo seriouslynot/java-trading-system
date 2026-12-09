@@ -1,12 +1,42 @@
 package com.fredlin.trading.engine;
 
 import com.fredlin.trading.sim.*;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OrderBookInvariantTest {
+    @Test void depthStaysConsistentThroughFillsReductionAndCancellation() {
+        var engine = new MatchingEngine("DEMO");
+        long first = engine.place(NewOrder.limit("A", "DEMO", Side.SELL, 100, 5)).order().orderId();
+        long second = engine.place(NewOrder.limit("B", "DEMO", Side.SELL, 100, 4)).order().orderId();
+        engine.place(NewOrder.limit("C", "DEMO", Side.SELL, 101, 1));
+
+        engine.place(NewOrder.ioc("D", "DEMO", Side.BUY, 100, 2));
+        assertEquals(3, engine.order(first).orElseThrow().remainingQuantity());
+        checkBook(engine);
+        assertEquals(new DepthLevel(100, 7, 2), engine.depth(Side.SELL, 2).getFirst());
+
+        engine.place(NewOrder.ioc("D", "DEMO", Side.BUY, 100, 3));
+        assertEquals(OrderStatus.FILLED, engine.order(first).orElseThrow().status());
+        checkBook(engine);
+        assertEquals(new DepthLevel(100, 4, 1), engine.depth(Side.SELL, 2).getFirst());
+
+        assertTrue(engine.modify(second, "B", 100, 2).modified());
+        checkBook(engine);
+        assertEquals(new DepthLevel(100, 2, 1), engine.depth(Side.SELL, 2).getFirst());
+
+        assertTrue(engine.cancel(second, "B").cancelled());
+        checkBook(engine);
+        assertEquals(List.of(new DepthLevel(101, 1, 1)), engine.depth(Side.SELL, 2));
+
+        engine.place(NewOrder.ioc("D", "DEMO", Side.BUY, 101, 1));
+        checkBook(engine);
+        assertTrue(engine.bestAsk().isEmpty());
+    }
+
     @ParameterizedTest @ValueSource(longs = {1, 2, 3, 42, 20261111})
     void invariantsHoldAfterEveryStep(long seed) {
         checkRandom(seed, false);

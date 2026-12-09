@@ -22,7 +22,19 @@ final class OrderBook {
         if (level.queue.isEmpty()) map.remove(o.price);
         orders.remove(o.id);
     }
-    void reduce(Order o, long n) { levels(o.command.side()).get(o.price).onReduced(n); }
+    boolean fill(Order resting, long quantity) {
+        var level = levels(resting.command.side()).get(resting.price);
+        resting.fill(quantity);
+        level.onReduced(quantity);
+        if (resting.remaining != 0) return false;
+        remove(resting);
+        return true;
+    }
+    void reduce(Order resting, long quantity) {
+        var level = levels(resting.command.side()).get(resting.price);
+        resting.reduceTo(resting.quantity - quantity);
+        level.onReduced(quantity);
+    }
     Order best(Side side) {
         var entry = levels(side).firstEntry();
         return entry == null ? null : entry.getValue().first();

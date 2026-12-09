@@ -43,6 +43,7 @@ public final class MatchingEngine {
                     : known.status() == OrderStatus.FILLED ? CancelStatus.ALREADY_FILLED
                     : CancelStatus.ALREADY_CANCELLED, known, seq);
         }
+        // Removal subtracts the still-resting quantity before cancellation sets it to zero.
         book.remove(order);
         order.cancel();
         remember(order);
@@ -74,7 +75,6 @@ public final class MatchingEngine {
         }
         if (newPrice == order.price && newQuantity < order.quantity) {
             book.reduce(order, order.quantity - newQuantity);
-            order.reduceTo(newQuantity);
             return new ModifyResult(ModifyStatus.MODIFIED, order.view(), List.of(), null, seq);
         }
         book.remove(order);
@@ -98,10 +98,7 @@ public final class MatchingEngine {
             var sell = side == Side.SELL ? taker : maker;
             trades.add(new Trade(++tradeId, taker.sequence, symbol, maker.price, n,
                     buy.id, buy.command.clientId(), sell.id, sell.command.clientId(), side));
-            boolean done = n == maker.remaining;
-            if (done) book.remove(maker);
-            else book.reduce(maker, n);
-            maker.fill(n);
+            boolean done = book.fill(maker, n);
             taker.fill(n);
             if (done) remember(maker);
         }
