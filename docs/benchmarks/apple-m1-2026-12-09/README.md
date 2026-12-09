@@ -11,6 +11,8 @@ Revision `a8cf834b35047cc1f771d87a7342c91be9c3b483` ran on Apple M1 with 8 GB RA
 
 Pipeline throughput includes successful commands and business rejections. Under `GROUP 256`, 388,451 of 490,921 measured commands succeeded over 10.025 seconds. [Matching report](regime.md) · [Journal report](journal.md) · [Pipeline report](pipeline.md)
 
+The [multicore capacity follow-up](capacity.md) measures independent books, GC tuning, and larger durable batches on the same 8 GB M1. [Raw capacity results](capacity.csv)
+
 ## Local HTTP
 
 The Node.js 25.9.0 client used HTTP keep-alive against a fresh localhost Boot JAR with default protection and group commit. It rotated one-share limit orders at a fixed price across 20 seeded accounts, with 10 sellers and 10 buyers. The client warmed up for five seconds, then measured each load level for 10 seconds. RTT percentiles cover successful responses from dispatch to receipt, including local HTTP, queueing, matching, and journal acknowledgement.
