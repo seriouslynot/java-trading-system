@@ -17,6 +17,8 @@ November 17, 2026. Apple M1 MacBook Air with 8 GB RAM, macOS 15.7.5, Temurin
 
 ## Performance measurements
 
+The [December 10 M5 full-speed rerun](benchmarks/m5-2026-12-10/README.md) compares the same three benchmark programs with the earlier M1 records.
+
 | Measurement | What is timed | Results |
 | --- | --- | --- |
 | Matching | Standalone matching against five generated market regimes with separate throughput and latency passes | [Regime report](benchmarks/current/regime.md) |
