@@ -12,7 +12,7 @@ Build a reusable matching core and validate it in four stages. Each stage produc
 
 ### Cancellation admission — planned
 
-The service has bounded queue admission and cancellation dequeue priority. Dedicated cancellation slots, the `cancelQueueReserve` setting and `CancelAdmissionTest` are proposals. The current endpoint does not expose that setting.
+The service uses one capacity limit for both order and cancellation admission. Cancellation priority orders the dequeue of admitted work. A full queue rejects new cancellations. Dedicated cancellation slots remain planned. `EngineAdmissionTest` covers the current full-queue and accepted-timeout behavior.
 
 ## Step 2 — Equity and digital-asset validation
 

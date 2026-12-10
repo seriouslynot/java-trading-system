@@ -11,6 +11,7 @@ import com.fredlin.trading.sim.OrderGenerator;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -33,7 +34,7 @@ public final class EngineService implements AutoCloseable {
     }
 
     private final TradingProperties props;
-    private final FileJournal journal;
+    private final Journal journal;
     private final TradingCore core;
     private final Books books = new Books();
     private final AnomalyInjector injector = new AnomalyInjector(books, 0, 19);
@@ -59,12 +60,17 @@ public final class EngineService implements AutoCloseable {
     private long ticket, lastPublish;
     private boolean dirty;
 
+    @Autowired
     public EngineService(TradingProperties props) {
+        this(props, new FileJournal(props.journalPath(), props.journalFsync()));
+    }
+
+    EngineService(TradingProperties props, Journal journal) {
         this.props = props;
         protection = new Protection(true, true, true, props.queueCapacity(),
                 props.rateLimitBurst(), props.rateLimitPerSecond());
         bucket = new TokenBucket(props.rateLimitBurst(), props.rateLimitPerSecond());
-        journal = new FileJournal(props.journalPath(), props.journalFsync());
+        this.journal = journal;
         try {
             var recovery = TradingCore.recover(props.symbol(), journal, injector, this::onReplay, pendingMakerViews::add);
             core = recovery.core();
