@@ -1,0 +1,40 @@
+# Exercising the ledger and journal with ITCH
+
+The first experiment uses real Nasdaq timestamps, public order references, prices and quantities with funded test accounts. It checks whether this system reserves, settles, commits and recovers the expected local state. The observed Nasdaq makers are checked separately in [Market Replay Lab](https://github.com/seriouslynot/market-replay-lab/blob/main/docs/itch-shadow.md).
+
+ITCH reports public order activity and execution outcomes. Its participant attribution, when present, is at the firm level. It gives the replay no usable starting cash, inventory, credit limits, or account ownership. Funded test identities therefore carry meaning inside the experiment only. [Nasdaq TotalView-ITCH specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
+
+## Choose a funded account model
+
+Start with **one symbol and one bounded window**. Use separate maker and taker identities with different IDs for the two sides. Assign each resting order to a stable identity from its public order reference and retain that assignment through cancel or replace. Seed test cash and inventory through `TradingCore.deposit`, so funding is represented in both the double-entry ledger and the journal. Keep source dates, order references, assigned account IDs and the funding recipe in the run manifest.
+
+Run two scenarios, each with its own journal and purpose.
+
+| Scenario | Funding rule | What to check |
+| --- | --- | --- |
+| Fully backed replay | Use documented opening cash and inventory. Estimate the necessary balances with a preliminary pass over expected reserves, credits and debits. Add a declared fixed margin. | Admit the supported stream, compare the eligible resting-maker fills, and check reservations, trade settlement and replay. |
+| Limited-risk replay | Pick fixed test budgets and deliberately exercise insufficient cash and insufficient inventory at known points. | Verify the expected admission decisions, then prove that rejected risk leaves book, balances and postings consistent. |
+
+A buy limit reserves **limit × quantity**, and a sell reserves inventory. Size the synthetic account for the peak outstanding reserve **and** the net debits already incurred, using the lowest expected available balance over the window. A large permissive IOC cap reserves more cash than the eventual fill consumes. Record that cap when using it for the funded check. A bounded test IOC can use a price collar derived from the pre-event public best quote. Its cap represents the test policy. The existing maker-selection experiment retains its separate price-holdout protocol.
+
+Use a stated integer price unit in pure-core runs and perform checked conversions if the REST cents interface is used. Start with an uncrossed portion of continuous trading. Report unsupported auctions, crossed states and executions outside the adapter's matching scope separately.
+
+## Put a crash at the commit boundary
+
+Keep the archive immutable. The journal stores the actual local commands and outcomes, including funding, place, cancel and modify records. Link each generated command to its source frame using a deterministic key built from archive, stock locate, file ordinal and command-within-frame. Use the original append order for diagnostics even if two ITCH messages share a timestamp. Advance the replay cursor only after the durable group is confirmed, and make restart resolve an uncertain retry from the recovered journal and command key.
+
+In the application, the single engine thread executes the batch, flushes the journal, then publishes and replies. The file journal forces a group before the pending buffer is reset. The in-process replay driver must enforce the same acknowledgement boundary. [TradingCore](../engine-core/src/main/java/com/fredlin/trading/core/TradingCore.java) · [FileJournal](../engine-core/src/main/java/com/fredlin/trading/journal/FileJournal.java) · [Application commit loop](../app/src/main/java/com/fredlin/trading/app/engine/EngineService.java#L281)
+
+Check these outcomes with a fresh process and a clean checkpoint or journal for each run.
+
+1. **Kill before force.** Record that the batch was unacknowledged. Restart and recover the valid journal prefix. Any uncertain command is resolved before replay proceeds.
+2. **Kill after force and before replying.** Recover the committed outcome, retry the same command, and verify that it does not settle twice. Confirm that all previously acknowledged commands and their balances survive restart.
+3. **Inject a write or force error.** Stop the affected writer and check that it emits no success acknowledgement for the failed group. Separately test a truncated final record, recovered sequence continuity, and consistency of the book and postings.
+
+A process kill exercises recovery and the acknowledgement protocol. A power-loss claim needs a separate storage failure test.
+
+## Scale after the durability test
+
+For the first run, one symbol has one ledger and one journal. Compare force-each-record with the normal group-commit mode on the same recorded arrivals. Capture the actual batch sizes, number of forces, journal bytes, force P99, scheduled-arrival-to-durable-completion P99, maximum backlog and restart duration. Verify cash and inventory conservation including seeded funds, release of reserves on cancel, trade postings, and equality of recovered orders and balances. Include an independent expected-state check at a handful of representative events.
+
+Then extend to a small group of liquid symbols. Separate journals keep each current single-symbol core's recovery sequence valid, but a file and force path per symbol can become expensive. Measure that trade-off before designing a shared writer. The existing recovery path calls `readAll()`, so very long logs also increase restart memory. Streamed recovery and an atomic, last-durable-sequence checkpoint belong to the scale-up design once the single-symbol crash test is repeatable.
