@@ -60,4 +60,32 @@ class MatchingScenarioTest {
         assertEquals(ModifyStatus.NOT_FOUND, e.modify(r.order().orderId(), "A", 1, 1).status());
         assertEquals(r.order().orderId() + 1, p("A", BUY, 1, 1).order().orderId());
     }
+
+    @Test void clearingTerminalHistoryPreservesLiveOrdersFifoAndSequences() {
+        var first = p("A", SELL, 100, 5).order();
+        var second = p("B", SELL, 100, 3).order();
+        var cancelled = p("C", SELL, 101, 1).order();
+        e.cancel(cancelled.orderId(), "C");
+        var partial = e.place(NewOrder.ioc("D", "DEMO", BUY, 100, 2));
+        var live = e.openOrders(SELL);
+        long sequence = e.lastSequence();
+        assertEquals(3, live.getFirst().remainingQuantity());
+        assertEquals(CANCELLED, e.order(cancelled.orderId()).orElseThrow().status());
+        assertEquals(FILLED, e.order(partial.order().orderId()).orElseThrow().status());
+
+        e.clearTerminalOrderHistory();
+
+        assertTrue(e.order(cancelled.orderId()).isEmpty());
+        assertTrue(e.order(partial.order().orderId()).isEmpty());
+        assertEquals(live, e.openOrders(SELL));
+        assertEquals(sequence, e.lastSequence());
+        var filled = e.place(NewOrder.ioc("D", "DEMO", BUY, 100, 4));
+        assertEquals(partial.order().orderId() + 1, filled.order().orderId());
+        assertEquals(sequence + 1, e.lastSequence());
+        assertEquals(partial.trades().getFirst().tradeId() + 1, filled.trades().getFirst().tradeId());
+        assertEquals(java.util.List.of(first.orderId(), second.orderId()),
+                filled.trades().stream().map(Trade::sellOrderId).toList());
+        assertEquals(0, e.order(first.orderId()).orElseThrow().remainingQuantity());
+        assertEquals(2, e.order(second.orderId()).orElseThrow().remainingQuantity());
+    }
 }
