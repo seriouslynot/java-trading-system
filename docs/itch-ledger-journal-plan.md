@@ -25,11 +25,16 @@ Keep the archive immutable. The journal stores the actual local commands and out
 
 In the application, the single engine thread executes the batch, flushes the journal, then publishes and replies. The file journal forces a group before the pending buffer is reset. The in-process replay driver must enforce the same acknowledgement boundary. [TradingCore](../engine-core/src/main/java/com/fredlin/trading/core/TradingCore.java) · [FileJournal](../engine-core/src/main/java/com/fredlin/trading/journal/FileJournal.java) · [Application commit loop](../app/src/main/java/com/fredlin/trading/app/engine/EngineService.java#L281)
 
-Check these outcomes with a fresh process and a clean checkpoint or journal for each run.
+For the single-symbol trial, keep a fixed, hashed command plan generated from the archive. It includes funding and the mapping from source frame and substep to journal sequence. On restart, compare each recovered record with the planned command at that sequence, including the resolved local order reference. Resume at the first missing command only after the recovered prefix matches. Stop if the plan or any recovered command differs. A cursor can record progress for diagnostics. The recovered journal prefix determines where to resume.
 
-1. **Kill before force.** Record that the batch was unacknowledged. Restart and recover the valid journal prefix. Any uncertain command is resolved before replay proceeds.
-2. **Kill after force and before replying.** Recover the committed outcome, retry the same command, and verify that it does not settle twice. Confirm that all previously acknowledged commands and their balances survive restart.
-3. **Inject a write or force error.** Stop the affected writer and check that it emits no success acknowledgement for the failed group. Separately test a truncated final record, recovered sequence continuity, and consistency of the book and postings.
+The application currently restores place-request keys. The in-process core and the existing cancel, modify, and deposit record types do not provide a general retry key. Prefix verification covers those commands in the single-writer, fixed-plan trial without changing the journal format. If later runs allow interleaved writers or changing plans, persist the source key with each committed command before relying on it for deduplication. [Journal record types](../engine-core/src/main/java/com/fredlin/trading/journal/JournalRecord.java)
+
+Check these outcomes with a fresh process and a clean journal for each run.
+
+1. **Kill before writing the batch.** Recover the prior valid prefix and resume at the first missing command. Every acknowledged command must still be present.
+2. **Kill after writing and before force.** A process restart can see complete records retained by the OS. Reconcile the recovered prefix and continue from the first missing command. Recovering only part of the group must also work.
+3. **Kill after force and before replying.** Recover the committed outcome, retry with the same source key, and verify a single settlement and a single set of postings. Confirm that all previously acknowledged commands and their balances survive restart.
+4. **Inject a write or force error.** Stop the affected writer and check that it emits no success acknowledgement for the failed group. Separately test a truncated final record, recovered sequence continuity, and consistency of the book and postings.
 
 A process kill exercises recovery and the acknowledgement protocol. A power-loss claim needs a separate storage failure test.
 
