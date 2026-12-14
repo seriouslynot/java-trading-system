@@ -1,48 +1,25 @@
-# Group commit: throughput vs latency
+# Group commit, throughput and latency
 
-The matching core's throughput is set by how the write-ahead journal reaches disk, not by how fast matching is. Matching one order costs about 4 µs of CPU; one durable fsync costs about 4 ms — roughly a thousand times more. Group commit raises throughput by spreading a single fsync over a batch of commands, at the cost of per-command latency and a crash window. This page records the trade-off and how to size the batch for a real trading day rather than for a maximum-speed replay.
+On the default Apple M5, forcing the journal after every command produced 262 commands/s in the fixed 4,000-command run. Grouping up to 256 commands per force increased throughput to 63,450 commands/s. Its **batch** P99 was 5.04 ms, compared with 5.90 ms with one force per command. This comparison uses the same seeded input and measures matching, the ledger, and the journal together. [Recorded journal data](https://github.com/seriouslynot/java-trading-system/blob/2ae1ee096a1073740194ef7aa26370f9fcace903/docs/benchmarks/m5-2026-12-10/journal.md)
 
-## The numbers
+![Group commit throughput and batch P99 across fixed and steady workloads](journal-group-commit.png)
 
-Current Apple M5 / JDK 21 measurements from [journal.md](journal.md).
+**The upper panel shows the throughput gain.** As several commands share the same force, measured commands per second climb. Each example includes matching and ledger work plus journal I/O.
 
-| Policy | Batch | Commands/s | Mean µs/cmd | Batch P99 µs |
-|---|---:|---:|---:|---:|
-| EVERY_RECORD | 1 | 258 | 3,874 | 5,158 |
-| GROUP | 8 | 2,059 | 486 | 5,049 |
-| GROUP | 64 | 13,515 | 74 | 6,100 |
-| GROUP | 256 | 50,032 | 20 | 6,055 |
-| GROUP | 1024 | 190,082 | 5.3 | 6,023 |
-| ENCODE_ONLY (no force) | 1 | 221,474 | 4.5 | — |
+**The lower panel shows the cost the throughput chart hides.** The fixed run's group-batch P99 stays near 5 ms at larger batches. In the longer 80,000-command run, it rises from 6.24 ms at batch 256 to 12.03 ms at batch 1,024, even as throughput rises. The chart uses per-batch latency. Queue-inclusive request P99 is measured by the pipeline benchmark. [Measurement guide](README.md)
 
-`ENCODE_ONLY` is the CPU ceiling: matching plus encoding with no fsync. `GROUP` at batch 1024 nearly reaches it. `EVERY_RECORD` is the durability floor: one fsync per command. (`OS_DEFAULT`, write but never fsync, is fastest at about 281K commands/s but offers no crash durability, so it is not a valid safe comparison.)
+| Fixed input policy | Commands/s | Batch P99 |
+| --- | ---: | ---: |
+| Force every record | 262 | 5.90 ms |
+| Group 64 | 16,858 | 4.99 ms |
+| Group 256 | 63,450 | 5.04 ms |
+| Group 1,024 | 210,500 | 5.04 ms |
+| Encode-only baseline | 465,461 | In-memory journal |
 
-## Why it works
+## How commands get acknowledged
 
-`FileJournal` has three policies. `EVERY_RECORD` calls `force()` after every append, so each command pays one fsync. `GROUP` buffers appends in memory (`pending`) and calls `force()` once per `flush()`, so one fsync covers the whole batch. The fsync cost is roughly fixed; amortizing it over N commands produces the roughly 194× (batch 256) to 737× (batch 1024) throughput increase.
+The application's engine thread waits when its queues are empty, then drains the commands already available up to the configured maximum. A small burst can commit as a partial batch. Once the batch has been forced, the queued requests can be completed and read views can be published. A crash before the force discards the uncommitted group in the journal model. [Queue and completion loop](../../app/src/main/java/com/fredlin/trading/app/engine/EngineService.java#L281) · [Recovery verification](../verification.md)
 
-## The costs
+For live operation, choose the settings from the actual arrival rate and the acceptable durable-acknowledgement latency. The clocked [market replay](https://github.com/seriouslynot/market-replay-lab/tree/main/results/itch-shadow-1x) measures another boundary, the Java matching core under Nasdaq-shaped bursts. It answers how far the matcher lags before ledger and journal work enter the path.
 
-1. **Latency floor.** A command that must be durably acknowledged still waits for its batch's fsync (~4 ms). Group commit raises throughput, not single-command latency; only a faster disk or a weaker durability guarantee lowers the floor.
-
-2. **Tail latency.** Batch P99 grows with batch size (about 5 ms at batch 1 to 18 ms at steady batch 1024). Latency is set by when the batch fills and how long the fsync takes, not by the command's own cost.
-
-3. **Crash window.** Unflushed appends live only in memory. A crash before `flush()` loses the whole pending batch; `close()` deliberately discards it ("Never turn an uncommitted group into a committed one"). An order may only be acknowledged after its batch has been forced.
-
-4. **Low-load behaviour.** A slow arrival rate fills a batch slowly. Bounding latency then needs a flush timeout, which breaks amortization.
-
-5. **Complexity.** The pending buffer, flush timing, tail repair (`repairTail`) and crash cases all add state that must be tested.
-
-## Sizing for a day, not for a year
-
-A maximum-speed benchmark answers one question: how quickly can a fixed amount of history be drained — for example, how many wall-clock seconds it takes to replay a year at the largest batch. That number is a ceiling, not an operating target.
-
-A real market does not run at maximum speed. It runs at calendar pace with a strong intraday rhythm: a sharp burst at the open, a quiet middle, and a burst into the close. The operating requirement is not to replay a year as fast as possible; it is to keep up with the worst minute of a real day while holding each order's durable acknowledgement under a latency budget. The Nasdaq opening peak that the [market replay lab](https://github.com/seriouslynot/market-replay-lab) profiles is the concrete shape of that worst burst: 75,925 visible book updates in a single second across the 1,000-symbol cohort.
-
-Batch size and flush policy should therefore be chosen from:
-
-- the **peak** arrival rate (the open), not the average rate;
-- the per-acknowledgement latency SLO;
-- the disk's measured fsync cost.
-
-The benchmarks exist to confirm headroom at the peak (no growing backlog, bounded per-book lag) and to expose the latency tail at that operating point. The [clocked load test](https://github.com/seriouslynot/market-replay-lab/blob/main/market-replay.md) and the one-second peak replay run faster than real time to find the margin, then run at real time to confirm the margin covers the day's worst burst.
+The older [Apple M1 results](current/journal.md) and the [historical pipeline](../portfolio/benchmark.md) identify their environments and workload differences.

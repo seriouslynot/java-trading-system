@@ -1,85 +1,34 @@
 # Java Trading System
 
-A single-symbol limit-order trading system independently rebuilt from a requirements prompt using Java 21, Spring Boot, and React. It matches orders by price and time, settles trades in a double-entry ledger, and rebuilds state by replaying its journal.
+A single-symbol limit-order trading system built in Java 21. Submit a buy or sell, follow the fill into the ledger, then restart and verify that replay recovers the same state. The engine owns trading state. [Market Replay Lab](https://github.com/seriouslynot/market-replay-lab) supplies historical market data and checks the core against observable Nasdaq executions.
 
-The verification suite covers matching scenarios, seeded invariants, direct comparison of two engines running the same commands, journal recovery, and event-level reconciliation. [Behavioral verification](docs/verification.md) · [Prompt requirements and changes](docs/prompt-gap-analysis-and-fixes.md)
+## Follow one order
 
-The original project took approximately two to three months to develop. This repository records the public reconstruction and verification on November 13, 2026. [Development timeline](docs/development-timeline.md)
+1. **Admit it.** The Spring Boot application validates the request, handles retries by idempotency key, and puts the command on a bounded queue.
+2. **Match and settle it.** One engine thread owns the order book and ledger. [MatchingEngine](engine-core/src/main/java/com/fredlin/trading/engine/MatchingEngine.java) uses price-time priority; the [core module](engine-core/README.md) also handles reservations, fills and double-entry settlement.
+3. **Confirm and replay it.** Under group commit, application acknowledgements follow the journal force. The React dashboard reads the resulting orders, balances and reconciliation. The same journal reconstructs state after restart.
 
-## Architecture
+## Run a small trade
 
-- [`engine-core`](engine-core) implements price-time matching, reservations, settlement, reconciliation, and journal replay in pure Java. Start with [`MatchingEngine.java`](engine-core/src/main/java/com/fredlin/trading/engine/MatchingEngine.java) or see the [core source index](engine-core/README.md).
-- `app` provides the REST API, idempotency, rate limiting, and a bounded queue with optional cancel priority. One engine thread owns the order book and ledger. With group commit enabled, it forces the journal before acknowledging orders and publishing updated read snapshots.
-- `frontend` provides trading, ledger and reconciliation, and operations dashboards. It polls the read APIs once per second.
-
-## Build and run
-
-Use JDK 21. Building the dashboard also requires Node.js and npm. On Windows, use `gradlew.bat` in place of `./gradlew`.
-
-On macOS or Linux, build the dashboard and executable JAR together:
+With JDK 21, Node.js and npm installed, run these commands from the repository root on macOS or Linux.
 
 ```sh
 ./scripts/build-bundle.sh
 java -jar app/build/libs/app-0.1.0-SNAPSHOT.jar --server.address=127.0.0.1
 ```
 
-Open <http://localhost:8080>. The first run seeds accounts A, B, C, D, and S01–S20. The journal defaults to `data/journal.log` relative to the launch directory. Use `--trading.journal-path=data/another.log` to start with a separate journal. If `TRADING_ADMIN_TOKEN` is set, supply it through the dashboard's admin token control or the `X-Admin-Token` request header.
+Open [the local dashboard](http://localhost:8080). Sell five shares at 100.00 as account A, buy three at 100.00 as B, then cancel A's remaining two. The trade and the release of the remaining reservation are visible in the ledger. [Build, API, journal and container reference](docs/local-run.md)
 
-For a partial fill, submit a sell order for five shares at 100.00 as A and a buy order for three shares at the same price as B. Then cancel A's remaining two shares. The REST API represents prices in integer cents.
+## Read the evidence
 
-```sh
-curl http://localhost:8080/actuator/health
-curl -X POST http://localhost:8080/api/orders \
-  -H 'Content-Type: application/json' \
-  -d '{"clientId":"A","side":"SELL","price":10000,"quantity":5,"clientOrderId":"demo-1"}'
-curl -X POST http://localhost:8080/api/recon/run
-```
-
-For frontend development, run the API and Vite separately:
-
-```sh
-./gradlew :app:bootRun
-```
-
-```sh
-cd frontend
-npm ci
-npm run dev -- --port 5173
-```
-
-Open <http://localhost:5173>. Vite proxies API requests to the backend.
-
-## Verification and benchmarks
+| Question | Evidence |
+| --- | --- |
+| Do matching, accounting and replay agree? | [Deterministic scenarios, ledger invariants and crash recovery](docs/verification.md) |
+| How much does durability change throughput and latency? | [Benchmark guide](docs/benchmarks/README.md) and [group-commit comparison](docs/benchmarks/throughput-vs-latency.md) |
+| Does the matching core agree with Nasdaq's visible executions? | [Market Replay Lab's market-data and matching evidence](https://github.com/seriouslynot/market-replay-lab/tree/main/results) |
 
 ```sh
 ./gradlew clean check
-./gradlew :engine-core:regimeBench
-./gradlew :engine-core:journalBench
-./gradlew :app:pipelineBench -PpipelineWarmupSeconds=3 -PpipelineMeasureSeconds=10
-./gradlew :app:bootJar
-python3 scripts/crash-recovery.py
 ```
 
-The benchmarks write reports under each module's `build/bench/` directory.
-`regimeBench` measures the standalone matching engine. `journalBench` measures the core with matching, accounting, and journal persistence. `pipelineBench` measures the in-process admission path under 512 concurrent workers. These numbers exclude HTTP. [Current reports](docs/benchmarks/current) · [Baseline reports](docs/benchmarks/baseline) The default journal policy is `GROUP`, with up to 256 commands per batch. Use `--trading.journal-fsync=EVERY_RECORD` to force each record or `OS_DEFAULT` to rely on operating-system buffering. The default queue capacity is 2,000, and the default request timeout is 2,000 ms. [Verification report](docs/verification.md)
-
-## Container
-
-```sh
-docker build -t trading-system .
-docker volume create trading-data
-docker run --rm -p 127.0.0.1:8080:8080 -v trading-data:/data trading-system
-```
-
-The image bundles the API and dashboard and runs as user 10001. The external HTTP load-test script is `k6 run scripts/loadtest/orders.js`. Docker and k6 were not exercised in the recorded local run.
-
-## Reconstruction scope
-
-The current project follows the supplied requirements and interface specification. It verifies
-determinism by comparing order, cancel and modify results from two engines given the
-same input, then comparing their final books. Scenario and invariant tests separately
-check correctness. IOC and amendment are available through the core Java interface.
-
-External HTTP load testing with k6, Docker execution, and AWS deployment remain
-unverified. The journal is a single local file. The project has no primary/replica
-failover or cross-region recovery. [Known limits](docs/verification.md#known-limits)
+For the scope of this single-symbol application and its local journal, see [known limits](docs/verification.md#known-limits). The [development timeline](docs/development-timeline.md) and [requirements changes](docs/prompt-gap-analysis-and-fixes.md) document the public reconstruction.
