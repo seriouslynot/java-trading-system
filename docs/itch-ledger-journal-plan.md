@@ -17,7 +17,9 @@ Run two scenarios, each with its own journal and purpose.
 
 A buy limit reserves **limit × quantity**, and a sell reserves inventory. Size the synthetic account for the peak outstanding reserve **and** the net debits already incurred, using the lowest expected available balance over the window. A large permissive IOC cap reserves more cash than the eventual fill consumes. Record that cap when using it for the funded check. A bounded test IOC can use a price collar derived from the pre-event public best quote. Its cap represents the test policy. The existing maker-selection experiment retains its separate price-holdout protocol.
 
-Use a stated integer price unit in pure-core runs and perform checked conversions if the REST cents interface is used. Start with an uncrossed portion of continuous trading. Report unsupported auctions, crossed states and executions outside the adapter's matching scope separately.
+Use a stated integer price unit in pure-core runs and perform checked conversions if the REST cents interface is used. Start with an uncrossed portion of continuous trading. Reconstruct the public book through the window boundary from the archive prefix. After test funding, load those live orders through the local core in price-time order and verify the starting quantities and reserves. Mark funding and order seeding in the command plan. They form the opening state for the experiment. Report unsupported auctions, crossed states and executions outside the adapter's matching scope separately.
+
+For example, a test IOC to buy 100 shares with a $200 limit reserves $20,000. If it fills 40 shares at $198 and cancels the rest, the buyer spends $7,920, releases $12,080 and gains 40 shares. The seller gives up 40 shares and gains $7,920. This kind of independently calculated checkpoint is useful for comparing live and recovered state.
 
 ## Put a crash at the commit boundary
 
