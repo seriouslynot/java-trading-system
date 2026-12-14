@@ -146,6 +146,9 @@ public final class MatchingEngine {
         var open = book.get(id);
         return Optional.ofNullable(open == null ? finished.get(id) : open.view());
     }
+    /** Discards terminal lookup records while preserving live orders and sequencing. */
+    public void clearTerminalOrderHistory() { finished.clear(); }
+
     public List<OrderView> openOrders(Side side) {
         return book.levels(Objects.requireNonNull(side)).values().stream()
                 .flatMap(level -> level.queue.values().stream()).map(Order::view).toList();

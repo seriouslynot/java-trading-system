@@ -137,6 +137,8 @@ public final class TradingCore {
     public List<OrderView> openOrders(Side side) { return engine.openOrders(side); }
     public Optional<AccountView> account(String id) { return ledger.account(id); }
     public List<AccountView> accounts() { return ledger.accounts(); }
+    /** Evicts terminal lookup records from a single-writer replay core. */
+    public void clearTerminalOrderHistory() { engine.clearTerminalOrderHistory(); }
     public long journalSequence() { return seq; }
     public Journal journal() { return journal; }
     public String symbol() { return engine.symbol(); }
