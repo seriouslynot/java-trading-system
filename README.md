@@ -26,7 +26,7 @@ Open [the local dashboard](http://localhost:8080). Sell five shares at 100.00 as
 | Do matching, accounting and replay agree? | [Deterministic scenarios, ledger invariants and crash recovery](docs/verification.md) |
 | How much does durability change throughput and latency? | [Benchmark guide](docs/benchmarks/README.md) and [group-commit comparison](docs/benchmarks/throughput-vs-latency.md) |
 | Does the matching core agree with Nasdaq's visible executions? | [Market Replay Lab's market-data and matching evidence](https://github.com/seriouslynot/market-replay-lab/tree/main/results) |
-| How can a public feed exercise the private ledger and journal? | [Funded test identities and crash-test design](docs/itch-ledger-journal-plan.md) |
+| How can a public feed exercise the private ledger and journal? | [Funded ITCH execution and crash-test results](docs/itch-ledger-journal-plan.md) |
 
 ```sh
 ./gradlew clean check

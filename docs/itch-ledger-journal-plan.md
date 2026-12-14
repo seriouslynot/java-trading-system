@@ -4,6 +4,8 @@ The first experiment uses real Nasdaq timestamps, public order references, price
 
 ITCH reports public order activity and execution outcomes. Its participant attribution, when present, is at the firm level. It gives the replay no usable starting cash, inventory, credit limits, or account ownership. Funded test identities therefore carry meaning inside the experiment only. [Nasdaq TotalView-ITCH specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
 
+The implemented trial uses a five-second AAPL window and the current core and file journal. It groups synthetic funding into two roles and sizes the balances conservatively from the total planned reservations. The same derived order stream has been measured under both force policies and recovered after a buffered-group process exit and a post-force process exit. [Actual run and timings](https://github.com/seriouslynot/market-replay-lab/tree/main/results/itch-ledger-aapl) · [Run the replay](https://github.com/seriouslynot/market-replay-lab/blob/main/docs/itch-ledger-replay.md)
+
 ## Choose a funded account model
 
 Start with **one symbol and one bounded window**. Use separate maker and taker identities with different IDs for the two sides. Assign each resting order to a stable identity from its public order reference and retain that assignment through cancel or replace. Seed test cash and inventory through `TradingCore.deposit`, so funding is represented in both the double-entry ledger and the journal. Keep source dates, order references, assigned account IDs and the funding recipe in the run manifest.
