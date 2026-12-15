@@ -27,6 +27,7 @@ Open [the local dashboard](http://localhost:8080). Sell five shares at 100.00 as
 | How much does durability change throughput and latency? | [Benchmark guide](docs/benchmarks/README.md) and [group-commit comparison](docs/benchmarks/throughput-vs-latency.md) |
 | Does the matching core agree with Nasdaq's visible executions? | [Market Replay Lab's market-data and matching evidence](https://github.com/seriouslynot/market-replay-lab/tree/main/results) |
 | How can a public feed exercise the private ledger and journal? | [Funded ITCH execution and crash-test results](docs/itch-ledger-journal-plan.md) |
+| Can the encoder allocate less and keep existing journals readable? | [Text journal benchmark and recovery audit](https://github.com/seriouslynot/market-replay-lab/tree/main/results/itch-codec) · [Compatibility tests](engine-core/src/test/java/com/fredlin/trading/journal/JournalCodecCompatibilityTest.java) |
 
 ```sh
 ./gradlew clean check

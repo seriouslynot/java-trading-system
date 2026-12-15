@@ -4,26 +4,98 @@ import com.fredlin.trading.engine.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.CRC32;
-import java.util.stream.Collectors;
 
 public final class JournalCodec {
     private JournalCodec() {}
 
-    public static String encode(JournalRecord r) {
-        String body = switch (r) {
-            case JournalRecord.Deposit d -> row("|", d.seq(), "D", esc(d.accountId()), d.cash(), d.position());
-            case JournalRecord.Place p -> {
-                var c = p.command();
-                yield row("|", p.seq(), "P", esc(c.clientId()), esc(c.clientOrderId()), esc(c.symbol()),
-                        c.side(), c.price(), c.quantity(), p.orderId(), p.status(), esc(p.reason()), trades(p.trades()),
-                        c.timeInForce());
-            }
-            case JournalRecord.Cancel c -> row("|", c.seq(), "C", c.orderId(), esc(c.clientId()), c.status());
-            case JournalRecord.Modify m -> row("|", m.seq(), "M", m.orderId(), esc(m.clientId()), m.newPrice(),
-                    m.newQuantity(), m.status(), trades(m.trades()));
-        };
-        return body + '|' + crc(body);
+    private static final ThreadLocal<Encoder> ENCODER = ThreadLocal.withInitial(Encoder::new);
+
+    public static String encode(JournalRecord record) {
+        return ENCODER.get().encode(record);
     }
+
+    /** Each writer owns its scratch state. Only an immutable line escapes. */
+    private static final class Encoder {
+        private static final int MAX_RETAINED_CHARS = 4096;
+        private final StringBuilder line = new StringBuilder(256);
+        private final byte[] ascii = new byte[512];
+        private final CRC32 checksum = new CRC32();
+
+        String encode(JournalRecord record) {
+            line.setLength(0);
+            try {
+                line.append(record.seq());
+                switch (record) {
+                    case JournalRecord.Deposit d -> line.append("|D|").append(esc(d.accountId()))
+                            .append('|').append(d.cash()).append('|').append(d.position());
+                    case JournalRecord.Place p -> {
+                        var c = p.command();
+                        line.append("|P|").append(esc(c.clientId())).append('|').append(esc(c.clientOrderId()))
+                                .append('|').append(esc(c.symbol())).append('|').append(field(c.side()))
+                                .append('|').append(c.price()).append('|').append(c.quantity())
+                                .append('|').append(p.orderId()).append('|').append(field(p.status()))
+                                .append('|').append(esc(p.reason())).append('|');
+                        appendTrades(p.trades());
+                        line.append('|').append(field(c.timeInForce()));
+                    }
+                    case JournalRecord.Cancel c -> line.append("|C|").append(c.orderId())
+                            .append('|').append(esc(c.clientId())).append('|').append(field(c.status()));
+                    case JournalRecord.Modify m -> {
+                        line.append("|M|").append(m.orderId()).append('|').append(esc(m.clientId()))
+                                .append('|').append(m.newPrice()).append('|').append(m.newQuantity())
+                                .append('|').append(field(m.status())).append('|');
+                        appendTrades(m.trades());
+                    }
+                }
+                int value = bodyCrc();
+                line.append('|');
+                for (int shift = 28; shift >= 0; shift -= 4) {
+                    line.append(Character.forDigit((value >>> shift) & 15, 16));
+                }
+                return line.toString();
+            } finally {
+                // A single large sweep must not pin its full buffer on a long-lived worker.
+                if (line.capacity() > MAX_RETAINED_CHARS) ENCODER.remove();
+            }
+        }
+
+        private static String field(Enum<?> value) {
+            return value == null ? "" : value.toString();
+        }
+
+        private void appendTrades(List<Trade> trades) {
+            for (int i = 0; i < trades.size(); i++) {
+                if (i != 0) line.append(';');
+                var t = trades.get(i);
+                line.append(t.tradeId()).append(':').append(t.sequence()).append(':').append(esc(t.symbol()))
+                        .append(':').append(t.price()).append(':').append(t.quantity()).append(':').append(t.buyOrderId())
+                        .append(':').append(esc(t.buyClientId())).append(':').append(t.sellOrderId())
+                        .append(':').append(esc(t.sellClientId())).append(':').append(field(t.takerSide()));
+            }
+        }
+
+        private int bodyCrc() {
+            checksum.reset();
+            // ASCII is byte-identical to UTF-8. Preserve JDK encoding semantics for all other text.
+            int used = 0;
+            for (int i = 0; i < line.length(); i++) {
+                char ch = line.charAt(i);
+                if (ch > 127) {
+                    checksum.reset();
+                    checksum.update(line.toString().getBytes(StandardCharsets.UTF_8));
+                    return (int) checksum.getValue();
+                }
+                ascii[used++] = (byte) ch;
+                if (used == ascii.length) {
+                    checksum.update(ascii, 0, used);
+                    used = 0;
+                }
+            }
+            checksum.update(ascii, 0, used);
+            return (int) checksum.getValue();
+        }
+    }
+
     public static JournalRecord decode(String line) {
         int split = line.lastIndexOf('|');
         if (split < 0) throw new JournalCorruptedException("日志缺少 CRC32");
@@ -61,16 +133,6 @@ public final class JournalCodec {
     }
     private static void require(String[] f, int min, int max) {
         if (f.length < min || f.length > max) throw new IllegalArgumentException("日志字段数量不符");
-    }
-    private static String row(String separator, Object... values) {
-        var out = new StringJoiner(separator);
-        for (Object value : values) out.add(value == null ? "" : value.toString());
-        return out.toString();
-    }
-    private static String trades(List<Trade> trades) {
-        return trades.stream().map(t -> row(":", t.tradeId(), t.sequence(), esc(t.symbol()), t.price(), t.quantity(),
-                t.buyOrderId(), esc(t.buyClientId()), t.sellOrderId(), esc(t.sellClientId()), t.takerSide()))
-                .collect(Collectors.joining(";"));
     }
     private static List<Trade> parseTrades(String value) {
         if (value.isEmpty()) return List.of();
